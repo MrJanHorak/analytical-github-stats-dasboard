@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { getDb, schema } from "./db";
+import { retryGitHub } from "./github-retry";
 import {
   fetchCommunityHealth,
   fetchDependabotAlerts,
@@ -56,30 +57,30 @@ export async function syncRepoActivity(r: ActivityRepo, prev: Marker | undefined
 
   // Issues & PRs updated since the last sync (everything on the first one)
   const issuesSince = prev?.issuesSyncedAt ? new Date(prev.issuesSyncedAt.getTime() - ISSUES_OVERLAP_MS) : null;
-  const items = await fetchIssues(owner, r.name, issuesSince, r.has_issues ?? true);
+  const items = await retryGitHub("issues and pull requests", () => fetchIssues(owner, r.name, issuesSince, r.has_issues ?? true));
   if (items) await upsertIssues(r.id, items);
 
   // Actions runs
   const runsSince = prev?.runsSyncedAt
     ? new Date(prev.runsSyncedAt.getTime() - RUNS_OVERLAP_MS)
     : new Date(now.getTime() - RUNS_BACKFILL_DAYS * 86_400_000);
-  const runs = await fetchWorkflowRuns(owner, r.name, runsSince);
+  const runs = await retryGitHub("workflow runs", () => fetchWorkflowRuns(owner, r.name, runsSince));
   if (runs) await upsertRuns(r.id, runs);
 
   // Community health: only when something may have changed
   const pushed = r.pushed_at ? new Date(r.pushed_at).getTime() : 0;
   const checked = prev?.healthCheckedAt?.getTime() ?? 0;
   const healthDue = !checked || pushed > checked || now.getTime() - checked > HEALTH_MAX_AGE_MS;
-  const health = healthDue ? await fetchCommunityHealth(owner, r.name) : undefined;
+  const health = healthDue ? await retryGitHub("community health", () => fetchCommunityHealth(owner, r.name)) : undefined;
 
-  const dependabot = await fetchDependabotAlerts(owner, r.name);
+  const dependabot = await retryGitHub("Dependabot alerts", () => fetchDependabotAlerts(owner, r.name));
 
   // Deployments: new ones since the last sync (90 days the first time), then statuses for those
   // still unknown or in progress, newest first, a batch per run
   const depSince = prev?.deploymentsSyncedAt
     ? new Date(prev.deploymentsSyncedAt.getTime() - 3_600_000)
     : new Date(now.getTime() - RUNS_BACKFILL_DAYS * 86_400_000);
-  const deps = await fetchDeployments(owner, r.name, depSince);
+  const deps = await retryGitHub("deployments", () => fetchDeployments(owner, r.name, depSince));
   if (deps?.length) {
     await db
       .insert(deployments)
@@ -110,7 +111,7 @@ export async function syncRepoActivity(r: ActivityRepo, prev: Marker | undefined
       .orderBy(desc(deployments.createdAt))
       .limit(DEPLOYMENT_STATUS_BATCH);
     for (const p of pending) {
-      const state = await fetchDeploymentState(owner, r.name, p.id);
+      const state = await retryGitHub(`deployment ${p.id} status`, () => fetchDeploymentState(owner, r.name, p.id));
       if (state) await db.update(deployments).set({ state }).where(and(eq(deployments.repoId, r.id), eq(deployments.deploymentId, p.id)));
     }
   }
