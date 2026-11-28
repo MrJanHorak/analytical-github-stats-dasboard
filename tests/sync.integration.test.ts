@@ -624,7 +624,7 @@ describe("repo activity", () => {
 
     m.fetchIssues.mockRejectedValue(new Error("boom"));
     const r2 = await runSync();
-    expect(r2.errors).toEqual([{ repo: "jan/alpha (activity)", error: "boom" }]);
+    expect(r2.errors).toEqual([{ repo: "jan/alpha (activity)", error: "issues and pull requests: boom" }]);
   });
   it("feeds the overview and repo detail", async () => {
     m.listOwnedRepos.mockResolvedValue([repo(1, "alpha")] as never);
