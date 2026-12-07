@@ -162,6 +162,9 @@ describe("syncing all installations", () => {
       { id: 2, contributions: null, skipAlerts: true }, // Ana's token was dropped above → skip her contributions
       { id: 3, contributions: null, skipAlerts: true }, // organizations have no contributions
     ]);
+    expect(r.installations[0].result?.errors).toEqual([]);
+    expect(r.installations[1].result?.errors).toEqual([{ repo: "contributions", error: expect.stringContaining("User token unavailable") }]);
+    expect(r.installations[2].result?.errors).toEqual([]); // organizations do not have a personal calendar
     expect(app.userContext).toHaveBeenCalledWith("jan-fresh");
     const synced = await pg.query("select id::int, last_synced_at is not null as synced, removed_at is not null as removed from installations order by id");
     expect(synced.rows).toEqual([
