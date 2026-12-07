@@ -23,8 +23,13 @@ export async function syncInstallation(installationId: number, opts: { timeBudge
       skipAlerts: opts.skipAlerts ?? true,
     }),
   );
+  // Repository access uses an installation token, but the calendar needs the owner's user token.
+  // Never report a completely successful sync when a signed-in owner's calendar was skipped.
+  const errors = owner && !token
+    ? [...result.errors, { repo: "contributions", error: "User token unavailable; contributions were not synced. Check the user authorization and that AUTH_SECRET matches the dashboard environment." }]
+    : result.errors;
   await getDb().update(installations).set({ lastSyncedAt: new Date() }).where(eq(installations.id, installationId));
-  return result;
+  return { ...result, errors };
 }
 
 /**
